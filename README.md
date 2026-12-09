@@ -28,7 +28,7 @@ Na raiz, usando Java 21 e Maven instalado:
 mvn clean install
 ```
 
-Alternativamente, use o wrapper existente: `./ms-auth/mvnw -f pom.xml clean install`. Os testes de inicialização dos serviços com JPA/Flyway precisam de um banco configurado; a infraestrutura local e os perfis serão definidos nos próximos cards.
+O workflow de CI executa `mvn -B -ntp --fail-at-end clean verify` na raiz para testar e empacotar os módulos. Ele também depende da configuração de banco para os testes de inicialização.
 
 ## Documentação
 
