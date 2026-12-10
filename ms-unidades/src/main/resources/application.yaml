@@ -1,3 +1,27 @@
+# Credenciais vêm de variáveis de ambiente (ver .env.example). O schema é criado só pelo Flyway.
+server:
+  port: 8081
+
 spring:
   application:
     name: ms-unidades
+  datasource:
+    url: ${UNIDADES_DB_URL:jdbc:postgresql://localhost:5432/unidades}
+    username: ${UNIDADES_DB_USERNAME:unidades}
+    password: ${UNIDADES_DB_PASSWORD}
+  rabbitmq:
+    host: ${RABBITMQ_HOST:localhost}
+    port: ${RABBITMQ_PORT:5672}
+    username: ${RABBITMQ_USERNAME}
+    password: ${RABBITMQ_PASSWORD}
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+

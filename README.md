@@ -6,29 +6,104 @@ Projeto em construção para consultar o tempo de espera em unidades de saúde.
 
 ```text
 sus-agora/
-├── pom.xml             # POM pai e agregador Maven
-├── commons/            # Biblioteca para código compartilhado
-├── ms-auth/            # Autenticação
-├── ms-unidades/        # Cadastro e consulta de unidades
-├── ms-agendamento/     # Fichas de atendimento
-└── ms-lotacao/         # Consulta de lotação e tempo de espera
+├── pom.xml                  # POM pai e agregador Maven
+├── docker-compose.yml       # Infra (PostgreSQL, RabbitMQ) e os 4 serviços
+├── .env.example             # Modelo de credenciais de desenvolvimento
+├── docker/postgres/init.sql # Cria um banco e um usuário por serviço
+├── commons/                 # Biblioteca de código compartilhado (não é um serviço)
+├── ms-auth/                 # Autenticação (porta 8084)
+├── ms-unidades/             # Cadastro e consulta de unidades (porta 8081)
+├── ms-agendamento/          # Fichas de atendimento (porta 8082)
+└── ms-lotacao/              # Consulta de lotação e tempo de espera (porta 8083)
 ```
 
 O `commons` não é um serviço: é um módulo Java que poderá ser declarado como dependência pelos serviços quando necessário.
+Cada serviço tem seu `Dockerfile` (build multi-stage com Maven e JDK 21; runtime com JRE 21).
 
 ## Tecnologias e build
 
 - Java 21 e Maven multi-módulo.
 - Spring Boot 4.2.0 e springdoc-openapi 3.2.1.
-- PostgreSQL e RabbitMQ previstos para a infraestrutura local.
+- PostgreSQL 16 e RabbitMQ 3 (management), sobem via Docker Compose.
 
-Na raiz, usando Java 21 e Maven instalado:
+Na raiz, com Java 21 e Maven instalados:
 
 ```bash
 mvn clean install
 ```
 
 O workflow de CI executa `mvn -B -ntp --fail-at-end clean verify` na raiz para testar e empacotar os módulos. Ele também depende da configuração de banco para os testes de inicialização.
+
+## Subindo com Docker Compose
+
+```bash
+docker compose up --build     # sobe a infra e os 4 serviços
+```
+
+Não é preciso criar `.env`: sem ele, o compose usa os valores de desenvolvimento. Para sobrescrevê-los, copie `cp .env.example .env` e edite.
+
+| Serviço | Porta | Swagger UI | Health |
+|---|---|---|---|
+| ms-unidades | 8081 | http://localhost:8081/swagger-ui.html | http://localhost:8081/actuator/health |
+| ms-agendamento | 8082 | http://localhost:8082/swagger-ui.html | http://localhost:8082/actuator/health |
+| ms-lotacao | 8083 | http://localhost:8083/swagger-ui.html | http://localhost:8083/actuator/health |
+| ms-auth | 8084 | http://localhost:8084/swagger-ui.html | http://localhost:8084/actuator/health |
+
+Painel do RabbitMQ: http://localhost:15672 (usuário e senha `RABBITMQ_USERNAME` e `RABBITMQ_PASSWORD` do `.env`).
+
+As portas ficam publicadas apenas em `127.0.0.1`. Os serviços só sobem depois que PostgreSQL e RabbitMQ estão saudáveis (`depends_on` com `service_healthy`).
+
+### Variáveis de ambiente
+
+| Variável | Serviços | Padrão | Observação |
+|---|---|---|---|
+| `<SERVIÇO>_DB_URL` | todos | `jdbc:postgresql://localhost:5432/<banco>` | No compose aponta para o host `postgres` |
+| `<SERVIÇO>_DB_USERNAME` | todos | nome do serviço | Usuário do banco |
+| `<SERVIÇO>_DB_PASSWORD` | todos | **sem padrão** | Obrigatória |
+| `RABBITMQ_HOST` / `RABBITMQ_PORT` | unidades, agendamento, lotação | `localhost` / `5672` | No compose, `rabbitmq` |
+| `RABBITMQ_USERNAME` / `RABBITMQ_PASSWORD` | unidades, agendamento, lotação | **sem padrão** | Obrigatórias |
+| `SPRING_PROFILES_ACTIVE` | containers | `dev` | Perfil `dev` ativado no compose |
+
+O compose traz valores padrão de desenvolvimento (`${VAR:-valor}`), iguais aos de `.env.example`. Eles servem só para o ambiente local; em qualquer outro ambiente, defina as variáveis reais. O `.env` sobrescreve esses padrões e é ignorado pelo Git. Os serviços não têm senha padrão: a execução fora do compose exige as variáveis exportadas.
+
+### Perfis
+
+- **`dev`**: ativado nos containers. É onde entram os seeds da demo.
+- **`test`**: usado pelos testes. A infraestrutura vem do Testcontainers (`@ServiceConnection`).
+
+## Organização do código
+
+Pacote base de cada serviço: `br.gov.sus.agora.<servico>` (`auth`, `unidades`, `agendamento`, `lotacao`).
+
+| Pacote | Conteúdo |
+|---|---|
+| `api` | Controllers REST |
+| `application` | Serviços de aplicação (casos de uso) |
+| `domain` | Entidades, regras de negócio e máquinas de estado |
+| `infra` | Repositórios JPA, mensageria e integrações |
+
+O `commons` (`br.gov.sus.agora.commons`) contém:
+
+- `erro`: `GlobalExceptionHandler` e exceções de negócio. Todas as respostas de erro saem como ProblemDetail (RFC 7807).
+- `configuracao`: bean `Clock` em UTC, injetável em qualquer regra de tempo.
+- `seguranca`: cadeia de segurança base (ver abaixo).
+- `constantes`: prefixo `/api/v1`, base dos tipos de erro e perfis (`OPERADOR`, `GESTOR`).
+
+Os beans do `commons` são registrados por autoconfiguração. Um serviço sobrescreve qualquer um deles declarando um bean do mesmo tipo.
+
+### Erros
+
+| Situação | Status | Exceção |
+|---|---|---|
+| Recurso inexistente | 404 | `RecursoNaoEncontradoException` |
+| Duplicidade ou transição inválida | 409 | `ConflitoException` |
+| Regra de negócio violada | 422 | `RegraNegocioException` |
+| Requisição malformada ou inválida | 400 | tratado pelo Spring MVC (Bean Validation) |
+| Não autenticado | 401 | `AuthenticationException` |
+| Sem permissão | 403 | `AccessDeniedException` |
+| Erro inesperado | 500 | mensagem genérica; o detalhe vai para o log |
+
+O campo `type` segue `https://sus-agora/erros/<slug>`, por exemplo `https://sus-agora/erros/regra-negocio`.
 
 ## Documentação
 
@@ -43,8 +118,6 @@ As informações abaixo são uma visão inicial; a implementação e as decisõe
 - `commons`: código compartilhado, sem execução independente.
 
 A proposta é usar um banco por serviço. `ms-unidades` e `ms-agendamento` publicarão eventos no RabbitMQ; `ms-lotacao` os consumirá para atualizar seu modelo de leitura, com consistência eventual. Não há API Gateway ou cache no MVP planejado.
-
-As portas previstas são 8081 para unidades, 8082 para agendamento, 8083 para lotação e 8084 para autenticação. Elas ainda precisam ser configuradas nos serviços.
 
 ### Modelo de dados
 
