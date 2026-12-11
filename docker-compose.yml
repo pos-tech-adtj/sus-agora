@@ -1,0 +1,170 @@
+name: sus-agora
+
+# Subir tudo:                  docker compose up --build
+# Subir só a infra (dev):      docker compose up -d postgres rabbitmq
+#
+# Sem .env, os valores de desenvolvimento abaixo são usados (os mesmos de .env.example).
+# Para sobrescrevê-los, crie o .env: cp .env.example .env
+
+services:
+
+  # Banco de dados PostgreSQL com um banco e um usuário por serviço (ver docker/postgres/init.sql).
+  postgres:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres-dev}
+      POSTGRES_DB: postgres
+      # Lidas pelo init.sql (\getenv) para criar o usuário de cada serviço
+      AUTH_DB_PASSWORD: ${AUTH_DB_PASSWORD:-auth-dev}
+      UNIDADES_DB_PASSWORD: ${UNIDADES_DB_PASSWORD:-unidades-dev}
+      AGENDAMENTO_DB_PASSWORD: ${AGENDAMENTO_DB_PASSWORD:-agendamento-dev}
+      LOTACAO_DB_PASSWORD: ${LOTACAO_DB_PASSWORD:-lotacao-dev}
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      - ./docker/postgres/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      # -h 127.0.0.1: durante a inicialização o entrypoint sobe um servidor temporário sem TCP,
+      # então o healthcheck só passa quando o servidor definitivo (com init.sql aplicado) aceita conexões.
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U $$POSTGRES_USER -d postgres"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+    networks:
+      - sus-agora-network
+
+  # Broker de mensagens: eventos unidade.* e ficha.* entre os serviços.
+  rabbitmq:
+    image: rabbitmq:3-management
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USERNAME:-sus-agora}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:-rabbit-dev}
+    ports:
+      - "127.0.0.1:5672:5672"     # AMQP
+      - "127.0.0.1:15672:15672"   # painel de gerenciamento
+    volumes:
+      - rabbitmq-data:/var/lib/rabbitmq
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 10s
+      timeout: 10s
+      retries: 10
+      start_period: 20s
+    networks:
+      - sus-agora-network
+
+  # Autenticação. Não usa RabbitMQ, então depende só do PostgreSQL.
+  ms-auth:
+    build:
+      context: .
+      dockerfile: ms-auth/Dockerfile
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      SPRING_PROFILES_ACTIVE: dev
+      AUTH_DB_URL: jdbc:postgresql://postgres:5432/auth
+      AUTH_DB_PASSWORD: ${AUTH_DB_PASSWORD:-auth-dev}
+    ports:
+      - "127.0.0.1:8084:8084"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:8084/actuator/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 40s
+    networks:
+      - sus-agora-network
+
+  ms-unidades:
+    build:
+      context: .
+      dockerfile: ms-unidades/Dockerfile
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    environment:
+      SPRING_PROFILES_ACTIVE: dev
+      UNIDADES_DB_URL: jdbc:postgresql://postgres:5432/unidades
+      UNIDADES_DB_PASSWORD: ${UNIDADES_DB_PASSWORD:-unidades-dev}
+      RABBITMQ_HOST: rabbitmq
+      RABBITMQ_USERNAME: ${RABBITMQ_USERNAME:-sus-agora}
+      RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:-rabbit-dev}
+    ports:
+      - "127.0.0.1:8081:8081"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:8081/actuator/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 40s
+    networks:
+      - sus-agora-network
+
+  ms-agendamento:
+    build:
+      context: .
+      dockerfile: ms-agendamento/Dockerfile
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    environment:
+      SPRING_PROFILES_ACTIVE: dev
+      AGENDAMENTO_DB_URL: jdbc:postgresql://postgres:5432/agendamento
+      AGENDAMENTO_DB_PASSWORD: ${AGENDAMENTO_DB_PASSWORD:-agendamento-dev}
+      RABBITMQ_HOST: rabbitmq
+      RABBITMQ_USERNAME: ${RABBITMQ_USERNAME:-sus-agora}
+      RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:-rabbit-dev}
+    ports:
+      - "127.0.0.1:8082:8082"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:8082/actuator/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 40s
+    networks:
+      - sus-agora-network
+
+  ms-lotacao:
+    build:
+      context: .
+      dockerfile: ms-lotacao/Dockerfile
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    environment:
+      SPRING_PROFILES_ACTIVE: dev
+      LOTACAO_DB_URL: jdbc:postgresql://postgres:5432/lotacao
+      LOTACAO_DB_PASSWORD: ${LOTACAO_DB_PASSWORD:-lotacao-dev}
+      RABBITMQ_HOST: rabbitmq
+      RABBITMQ_USERNAME: ${RABBITMQ_USERNAME:-sus-agora}
+      RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:-rabbit-dev}
+    ports:
+      - "127.0.0.1:8083:8083"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:8083/actuator/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 40s
+    networks:
+      - sus-agora-network
+
+volumes:
+  postgres-data:
+  rabbitmq-data:
+
+networks:
+  sus-agora-network:
+    name: sus-agora-network
+    driver: bridge

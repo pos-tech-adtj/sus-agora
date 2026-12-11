@@ -1,0 +1,4 @@
+# Perfil dev: ativado nos containers (SPRING_PROFILES_ACTIVE=dev). Os seeds da demo entram aqui.
+logging:
+  level:
+    br.gov.sus.agora: DEBUG

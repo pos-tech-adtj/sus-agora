@@ -1,3 +1,22 @@
+# Credenciais vêm de variáveis de ambiente (ver .env.example). O schema é criado só pelo Flyway.
+server:
+  port: 8084
+
 spring:
   application:
     name: ms-auth
+  datasource:
+    url: ${AUTH_DB_URL:jdbc:postgresql://localhost:5432/auth}
+    username: ${AUTH_DB_USERNAME:auth}
+    password: ${AUTH_DB_PASSWORD}
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+

@@ -1,0 +1,4 @@
+# Perfil test: a infraestrutura vem do Testcontainers (@ServiceConnection), então só ajustamos logs.
+logging:
+  level:
+    br.gov.sus.agora: INFO
