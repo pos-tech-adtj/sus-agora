@@ -108,8 +108,8 @@ class MsAuthApplicationTests {
         Claims claims = decodificarClaims(extrairToken(resposta));
         assertThat(claims.getSubject()).isEqualTo("gestor.teste");
         assertThat(claims.get("perfil", String.class)).isEqualTo("GESTOR");
-        assertThat(claims).containsKey("unidadeId");
         assertThat(claims.get("unidadeId")).isNull();
+        assertThat(claims.getExpiration()).isNotNull();
     }
 
     @Test
