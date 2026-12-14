@@ -20,3 +20,8 @@ management:
       exposure:
         include: health
 
+
+security:
+  jwt:
+    # Chave Base64 obrigatória (mínimo 32 bytes decodificados). Nunca versionar segredos reais.
+    secret: ${AUTH_JWT_SECRET}
