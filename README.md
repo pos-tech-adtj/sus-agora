@@ -130,6 +130,65 @@ O modelo inicial está sujeito às decisões da equipe e à implementação das 
 
 Cada serviço terá seu próprio banco. O detalhamento de entidades, relacionamentos e campos será acrescentado conforme os respectivos cards forem implementados.
 
+#### Banco `unidades` (ms-unidades)
+
+Migrations em `ms-unidades/src/main/resources/db/migration` (Flyway).
+
+```mermaid
+erDiagram
+    UNIDADE ||--o{ UNIDADE_HORARIO : "funciona em"
+    UNIDADE ||--o{ UNIDADE_ESPECIALIDADE : "atende"
+    ESPECIALIDADE ||--o{ UNIDADE_ESPECIALIDADE : "atendida em"
+
+    UNIDADE {
+        uuid id PK
+        varchar codigo_cnes UK "7 digitos"
+        varchar nome
+        varchar tipo "UPA | UBS | PS"
+        varchar porte "UPA: I a III | UBS: I a IV | PS: nulo"
+        varchar logradouro
+        varchar numero
+        varchar bairro
+        varchar municipio
+        varchar codigo_ibge "7 digitos"
+        varchar uf "2 letras"
+        varchar cep "8 digitos"
+        numeric latitude
+        numeric longitude
+        varchar telefone
+        varchar status_operacao "ABERTA | FECHADA | MANUTENCAO"
+        boolean funciona_24h
+        varchar origem_dado "CNES | MANUAL | SIMULADO"
+        timestamptz created_at
+        timestamptz updated_at
+    }
+
+    UNIDADE_HORARIO {
+        uuid id PK
+        uuid unidade_id FK
+        smallint dia_semana "1=seg ... 7=dom"
+        time abre
+        time fecha
+    }
+
+    ESPECIALIDADE {
+        uuid id PK
+        varchar codigo UK "ex.: PEDIATRIA"
+        varchar nome
+        boolean ativa
+    }
+
+    UNIDADE_ESPECIALIDADE {
+        uuid unidade_id PK, FK
+        uuid especialidade_id PK, FK
+    }
+```
+
+- O banco valida formatos (CNES, IBGE, UF, CEP), coordenadas e a combinação de tipo e porte.
+- Unidades 24 h usam `funciona_24h` e não precisam de horários. O fechamento precisa ser depois da abertura: turno que vira a noite não é suportado.
+- Remover uma unidade remove seus horários e vínculos com especialidades. Especialidades em uso não podem ser removidas.
+- Índices: `unidade(latitude, longitude)`, `unidade(tipo, status_operacao)`, `unidade(codigo_ibge)` e `unidade_especialidade(especialidade_id)`.
+
 ### API
 
 As APIs usam endpoints REST com prefixo `/api/v1` e documentação OpenAPI/Swagger em cada serviço. O `ms-auth` já disponibiliza `POST /api/v1/auth/login`; os demais contratos serão documentados conforme os próximos cards forem implementados.
