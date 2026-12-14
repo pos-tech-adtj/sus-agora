@@ -44,7 +44,8 @@ class MsAuthApplicationTests {
 
     @Container
     @ServiceConnection
-    static PostgreSQLContainer<?> postgres = new PostgreSQLContainer<>("postgres:16");
+    static PostgreSQLContainer postgres =
+        new PostgreSQLContainer("postgres:16");
 
     @Autowired
     private MockMvc mvc;
