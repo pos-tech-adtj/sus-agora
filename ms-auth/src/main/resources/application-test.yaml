@@ -2,3 +2,8 @@
 logging:
   level:
     br.gov.sus.agora: INFO
+
+security:
+  jwt:
+    # Chave descartável exclusiva dos testes de integração.
+    secret: c3VzLWFnb3JhLWxvY2FsLWRldi1rZXktMzItYnl0ZXMh

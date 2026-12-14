@@ -132,12 +132,58 @@ Cada serviço terá seu próprio banco. O detalhamento de entidades, relacioname
 
 ### API
 
-A API ainda está em construção. Estão previstos endpoints REST com prefixo `/api/v1` e documentação OpenAPI/Swagger em cada serviço.
-
-As rotas, contratos, autenticação e exemplos serão documentados quando implementados. A configuração de segurança e a liberação das rotas públicas também serão definidas nos próximos cards.
+As APIs usam endpoints REST com prefixo `/api/v1` e documentação OpenAPI/Swagger em cada serviço. O `ms-auth` já disponibiliza `POST /api/v1/auth/login`; os demais contratos serão documentados conforme os próximos cards forem implementados.
 
 ## Contribuição
 
 - Crie branches no formato `<tipo>/<código-Jira>`, usando `feature`, `refactor` ou `fix` como tipo. Exemplo: `feature/TC-185`.
 - Use mensagens de commit no formato `<código-Jira> <explicação>`, por exemplo `TC-185 Cria estrutura inicial do projeto`.
 - Abra um pull request usando o template e solicite a revisão de outro membro antes de integrar à `main`.
+
+
+## Autenticação (ms-auth)
+
+O `ms-auth` atende na porta `8084` e usa o banco PostgreSQL `auth`, separado dos bancos dos demais serviços. A tabela `usuario` é criada pela migration `V1__usuario.sql`; `unidade_id` é uma referência lógica ao `ms-unidades` (não há chave estrangeira entre bancos).
+
+### Login
+
+`POST http://localhost:8084/api/v1/auth/login`
+
+Requisição:
+
+```json
+{
+  "username": "operador.demo",
+  "senha": "Senha@123"
+}
+```
+
+Resposta: `accessToken`, `expiresIn` (1800 segundos), `perfil` (`OPERADOR` ou `GESTOR`) e `unidadeId`. O token usa HS256 e contém `sub`, `perfil`, `unidadeId` e `exp`. Senha incorreta e usuário inativo retornam HTTP 401 em `ProblemDetail`, sem diferenciar os motivos.
+
+### Usuários demonstrativos
+
+Quando o profile `dev` está ativo (como no Docker Compose), dois usuários são criados idempotentemente: `operador.demo` e `gestor.demo`, ambos com senha `Senha@123`. O operador recebe o UUID lógico `11111111-1111-1111-1111-111111111111`; substitua esse UUID pelo identificador real da unidade assim que o cadastro de unidades estiver disponível. Esses usuários e a senha compartilhada existem exclusivamente para desenvolvimento e demonstração.
+
+### Segredo JWT
+
+`AUTH_JWT_SECRET` deve ser uma string Base64 que, após decodificada, tenha no mínimo 32 bytes. O Compose e `.env.example` incluem uma chave fixa apenas para desenvolvimento local. Para gerar uma chave própria, use `openssl rand -base64 32` e configure-a no `.env`/ambiente; nunca use a chave demonstrativa em produção ou a versione como segredo de ambiente real.
+
+### Executar pelo IntelliJ IDEA (Windows)
+
+1. Abra a pasta raiz `Git` como projeto Maven e aguarde a sincronização dos módulos.
+2. Suba o PostgreSQL: `docker compose up -d postgres`. Na primeira inicialização, o `init.sql` cria o banco `auth` e o usuário de conexão.
+3. Crie uma configuração **Spring Boot** para `br.gov.sus.agora.auth.MsAuthApplication`, com módulo `ms-auth`.
+4. Defina `SPRING_PROFILES_ACTIVE=dev` e as variáveis `AUTH_DB_URL=jdbc:postgresql://localhost:5432/auth`, `AUTH_DB_USERNAME=auth`, `AUTH_DB_PASSWORD=auth-dev` e `AUTH_JWT_SECRET=c3VzLWFnb3JhLWxvY2FsLWRldi1rZXktMzItYnl0ZXMh`.
+5. Execute a configuração. O serviço ficará disponível em `http://localhost:8084`; o Swagger ficará em `http://localhost:8084/swagger-ui.html`.
+
+Para testar no Postman, use `POST /api/v1/auth/login` com o JSON de exemplo da seção Login.
+
+### Testes
+
+Na raiz do repositório, com Java 21, execute no Windows PowerShell:
+
+```powershell
+.\ms-auth\mvnw.cmd -f pom.xml -pl ms-auth -am clean test
+```
+
+No Linux/WSL, execute `bash ms-auth/mvnw -f pom.xml -pl ms-auth -am clean test`. Os testes de integração usam Testcontainers e precisam de Docker em execução. Cobrem login de operador e gestor, assinatura/claims do token, senha incorreta e usuário inativo.

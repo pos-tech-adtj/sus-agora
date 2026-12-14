@@ -68,6 +68,8 @@ services:
       SPRING_PROFILES_ACTIVE: dev
       AUTH_DB_URL: jdbc:postgresql://postgres:5432/auth
       AUTH_DB_PASSWORD: ${AUTH_DB_PASSWORD:-auth-dev}
+      # Chave de desenvolvimento apenas. Em outros ambientes, injete um segredo próprio.
+      AUTH_JWT_SECRET: ${AUTH_JWT_SECRET:-c3VzLWFnb3JhLWxvY2FsLWRldi1rZXktMzItYnl0ZXMh}
     ports:
       - "127.0.0.1:8084:8084"
     healthcheck:
