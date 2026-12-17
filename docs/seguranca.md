@@ -6,14 +6,16 @@ O token precisa de assinatura válida, expiração e perfil `OPERADOR` ou `GESTO
 
 ## Matriz de permissões
 
-Esta matriz distingue as regras já configuradas das regras previstas para os endpoints que ainda serão criados. Apenas o login é um endpoint de negócio atualmente existente; os dez contratos do MVP ainda não estão definidos neste repositório.
+Esta matriz distingue as regras implementadas das previstas para endpoints futuros. Os demais contratos do MVP ainda não estão todos definidos neste repositório.
 
 | Operação | Anônimo | OPERADOR | GESTOR | Situação |
 |---|---|---|---|---|
 | `POST /api/v1/auth/login` | Permitido | Permitido | Permitido | Implementado |
-| GET em `/api/v1/unidades` e caminhos filhos | Permitido | Permitido | Permitido | Regra configurada; endpoints pendentes |
+| `GET /api/v1/unidades` | Permitido | Permitido | Permitido | Implementado |
+| `GET /api/v1/unidades/{id}` | Permitido | Permitido | Permitido | Implementado |
 | GET em `/api/v1/lotacao` e caminhos filhos | Permitido | Permitido | Permitido | Regra configurada; endpoints pendentes |
-| Cadastro e atualização de unidades | Não | Não | Permitido | Regra de perfil pendente nos endpoints |
+| `POST /api/v1/unidades` | Não | Não | Permitido | Implementado |
+| `PUT /api/v1/unidades/{id}` | Não | Não | Permitido | Implementado |
 | Criar, alterar e consultar fichas | Não | Somente própria unidade | Consulta de qualquer unidade | Endpoints e isolamento pendentes |
 | Demais requisições | Não | Token exigido | Token exigido | Autenticação configurada; permissões específicas pendentes |
 
@@ -21,7 +23,7 @@ As demais operações de fichas para GESTOR e os caminhos e métodos exatos aind
 
 ## Implementação dos endpoints futuros
 
-Ativar `@PreAuthorize` nos métodos de unidades e fichas conforme a matriz acordada. Além da role, aplicar o isolamento da unidade no serviço e nas consultas ao banco: o `OPERADOR` só pode criar, alterar e visualizar fichas da unidade autenticada, inclusive ao consultar por identificador ou listar. O `GESTOR` pode consultar fichas de qualquer unidade e cadastrar ou atualizar unidades. Não receber uma unidade fornecida pelo cliente como prova de autorização.
+Ativar `@PreAuthorize` nos métodos futuros de fichas conforme a matriz acordada. Além da role, aplicar o isolamento da unidade no serviço e nas consultas ao banco: o `OPERADOR` só pode criar, alterar e visualizar fichas da unidade autenticada, inclusive ao consultar por identificador ou listar. O `GESTOR` pode consultar fichas de qualquer unidade e cadastrar ou atualizar unidades. Não receber uma unidade fornecida pelo cliente como prova de autorização.
 
 Ao definir os dez endpoints reais, completar a matriz e testar cada endpoint protegido com token ausente ou expirado (401) e perfil sem permissão (403), bem como as rotas públicas sem token. Testar acesso, listagem, criação e alteração entre duas unidades diferentes e as consultas do gestor. Até esses testes existirem, o isolamento entre unidades não está comprovado.
 
