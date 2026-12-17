@@ -16,18 +16,23 @@ import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 
 import java.util.UUID;
+import java.util.Base64;
+import java.nio.charset.StandardCharsets;
 import javax.crypto.SecretKey;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.nullValue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.http.HttpHeaders.AUTHORIZATION;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -39,8 +44,14 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class MsAuthApplicationTests {
 
     private static final String SENHA_CORRETA = "Senha@123";
-    private static final String SEGREDO_TESTE = "c3VzLWFnb3JhLWxvY2FsLWRldi1rZXktMzItYnl0ZXMh";
+    private static final String SEGREDO_TESTE = Base64.getEncoder().encodeToString(
+            (UUID.randomUUID().toString() + UUID.randomUUID()).getBytes(StandardCharsets.UTF_8));
     private static final UUID UNIDADE_ID = UUID.fromString("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa");
+
+    @DynamicPropertySource
+    static void jwtSecret(DynamicPropertyRegistry registry) {
+        registry.add("AUTH_JWT_SECRET", () -> SEGREDO_TESTE);
+    }
 
     @Container
     @ServiceConnection
@@ -87,6 +98,9 @@ class MsAuthApplicationTests {
         assertThat(claims.get("perfil", String.class)).isEqualTo("OPERADOR");
         assertThat(claims.get("unidadeId", String.class)).isEqualTo(UNIDADE_ID.toString());
         assertThat(claims.getExpiration()).isNotNull();
+        mvc.perform(get("/api/v1/recurso-inexistente")
+                        .header(AUTHORIZATION, "Bearer " + extrairToken(resposta)))
+                .andExpect(status().isNotFound());
     }
 
     @Test

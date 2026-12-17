@@ -24,7 +24,7 @@ public class JwtService {
 
     public JwtService(
             Clock clock,
-            @Value("${security.jwt.secret}") String secretBase64
+            @Value("${AUTH_JWT_SECRET}") String secretBase64
     ) {
         this.clock = clock;
         this.signingKey = criarChave(secretBase64);

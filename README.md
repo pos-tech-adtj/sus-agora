@@ -40,7 +40,7 @@ O workflow de CI executa `mvn -B -ntp --fail-at-end clean verify` na raiz para t
 docker compose up --build     # sobe a infra e os 4 serviços
 ```
 
-Não é preciso criar `.env`: sem ele, o compose usa os valores de desenvolvimento. Para sobrescrevê-los, copie `cp .env.example .env` e edite.
+Copie `cp .env.example .env` e preencha `AUTH_JWT_SECRET` com uma chave própria gerada por `openssl rand -base64 32`. O mesmo segredo é compartilhado entre os quatro serviços.
 
 | Serviço | Porta | Swagger UI | Health |
 |---|---|---|---|
@@ -63,8 +63,9 @@ As portas ficam publicadas apenas em `127.0.0.1`. Os serviços só sobem depois 
 | `RABBITMQ_HOST` / `RABBITMQ_PORT` | unidades, agendamento, lotação | `localhost` / `5672` | No compose, `rabbitmq` |
 | `RABBITMQ_USERNAME` / `RABBITMQ_PASSWORD` | unidades, agendamento, lotação | **sem padrão** | Obrigatórias |
 | `SPRING_PROFILES_ACTIVE` | containers | `dev` | Perfil `dev` ativado no compose |
+| `AUTH_JWT_SECRET` | todos | **sem padrão** | Chave HS256 em Base64, com pelo menos 32 bytes decodificados |
 
-O compose traz valores padrão de desenvolvimento (`${VAR:-valor}`), iguais aos de `.env.example`. Eles servem só para o ambiente local; em qualquer outro ambiente, defina as variáveis reais. O `.env` sobrescreve esses padrões e é ignorado pelo Git. Os serviços não têm senha padrão: a execução fora do compose exige as variáveis exportadas.
+O compose traz valores padrão de desenvolvimento para as credenciais de infraestrutura, iguais aos de `.env.example`. Eles servem só para o ambiente local; em qualquer outro ambiente, defina as variáveis reais. O `.env` sobrescreve esses padrões e é ignorado pelo Git. O segredo JWT não possui valor padrão, mesmo no desenvolvimento.
 
 ### Perfis
 
@@ -86,7 +87,7 @@ O `commons` (`br.gov.sus.agora.commons`) contém:
 
 - `erro`: `GlobalExceptionHandler` e exceções de negócio. Todas as respostas de erro saem como ProblemDetail (RFC 7807).
 - `configuracao`: bean `Clock` em UTC, injetável em qualquer regra de tempo.
-- `seguranca`: cadeia de segurança base (ver abaixo).
+- `seguranca`: cadeia compartilhada de validação local de JWT e autorização.
 - `constantes`: prefixo `/api/v1`, base dos tipos de erro e perfis (`OPERADOR`, `GESTOR`).
 
 Os beans do `commons` são registrados por autoconfiguração. Um serviço sobrescreve qualquer um deles declarando um bean do mesmo tipo.
@@ -192,6 +193,7 @@ erDiagram
 ### API
 
 As APIs usam endpoints REST com prefixo `/api/v1` e documentação OpenAPI/Swagger em cada serviço. O `ms-auth` já disponibiliza `POST /api/v1/auth/login`; os demais contratos serão documentados conforme os próximos cards forem implementados.
+As permissões disponíveis e pendentes estão descritas em [docs/seguranca.md](docs/seguranca.md).
 
 ## Contribuição
 
@@ -225,14 +227,14 @@ Quando o profile `dev` está ativo (como no Docker Compose), dois usuários são
 
 ### Segredo JWT
 
-`AUTH_JWT_SECRET` deve ser uma string Base64 que, após decodificada, tenha no mínimo 32 bytes. O Compose e `.env.example` incluem uma chave fixa apenas para desenvolvimento local. Para gerar uma chave própria, use `openssl rand -base64 32` e configure-a no `.env`/ambiente; nunca use a chave demonstrativa em produção ou a versione como segredo de ambiente real.
+`AUTH_JWT_SECRET` deve ser uma string Base64 que, após decodificada, tenha no mínimo 32 bytes. Para gerar uma chave própria, use `openssl rand -base64 32` e configure-a no `.env`/ambiente de todos os serviços. Nunca versione o segredo. Chaves anteriormente expostas devem ser consideradas comprometidas e substituídas; a remoção de arquivos atuais não apaga o histórico Git.
 
 ### Executar pelo IntelliJ IDEA (Windows)
 
 1. Abra a pasta raiz `Git` como projeto Maven e aguarde a sincronização dos módulos.
 2. Suba o PostgreSQL: `docker compose up -d postgres`. Na primeira inicialização, o `init.sql` cria o banco `auth` e o usuário de conexão.
 3. Crie uma configuração **Spring Boot** para `br.gov.sus.agora.auth.MsAuthApplication`, com módulo `ms-auth`.
-4. Defina `SPRING_PROFILES_ACTIVE=dev` e as variáveis `AUTH_DB_URL=jdbc:postgresql://localhost:5432/auth`, `AUTH_DB_USERNAME=auth`, `AUTH_DB_PASSWORD=auth-dev` e `AUTH_JWT_SECRET=c3VzLWFnb3JhLWxvY2FsLWRldi1rZXktMzItYnl0ZXMh`.
+4. Defina `SPRING_PROFILES_ACTIVE=dev` e as variáveis `AUTH_DB_URL=jdbc:postgresql://localhost:5432/auth`, `AUTH_DB_USERNAME=auth`, `AUTH_DB_PASSWORD=auth-dev` e `AUTH_JWT_SECRET` com uma chave gerada localmente.
 5. Execute a configuração. O serviço ficará disponível em `http://localhost:8084`; o Swagger ficará em `http://localhost:8084/swagger-ui.html`.
 
 Para testar no Postman, use `POST /api/v1/auth/login` com o JSON de exemplo da seção Login.
