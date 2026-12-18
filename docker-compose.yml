@@ -3,7 +3,7 @@ name: sus-agora
 # Subir tudo:                  docker compose up --build
 # Subir só a infra (dev):      docker compose up -d postgres rabbitmq
 #
-# Sem .env, os valores de desenvolvimento abaixo são usados (os mesmos de .env.example).
+# Configure AUTH_JWT_SECRET no ambiente ou em .env antes de iniciar os serviços.
 # Para sobrescrevê-los, crie o .env: cp .env.example .env
 
 services:
@@ -68,8 +68,7 @@ services:
       SPRING_PROFILES_ACTIVE: dev
       AUTH_DB_URL: jdbc:postgresql://postgres:5432/auth
       AUTH_DB_PASSWORD: ${AUTH_DB_PASSWORD:-auth-dev}
-      # Chave de desenvolvimento apenas. Em outros ambientes, injete um segredo próprio.
-      AUTH_JWT_SECRET: ${AUTH_JWT_SECRET:-c3VzLWFnb3JhLWxvY2FsLWRldi1rZXktMzItYnl0ZXMh}
+      AUTH_JWT_SECRET: ${AUTH_JWT_SECRET:?Configure AUTH_JWT_SECRET}
     ports:
       - "127.0.0.1:8084:8084"
     healthcheck:
@@ -92,6 +91,7 @@ services:
         condition: service_healthy
     environment:
       SPRING_PROFILES_ACTIVE: dev
+      AUTH_JWT_SECRET: ${AUTH_JWT_SECRET:?Configure AUTH_JWT_SECRET}
       UNIDADES_DB_URL: jdbc:postgresql://postgres:5432/unidades
       UNIDADES_DB_PASSWORD: ${UNIDADES_DB_PASSWORD:-unidades-dev}
       RABBITMQ_HOST: rabbitmq
@@ -119,6 +119,7 @@ services:
         condition: service_healthy
     environment:
       SPRING_PROFILES_ACTIVE: dev
+      AUTH_JWT_SECRET: ${AUTH_JWT_SECRET:?Configure AUTH_JWT_SECRET}
       AGENDAMENTO_DB_URL: jdbc:postgresql://postgres:5432/agendamento
       AGENDAMENTO_DB_PASSWORD: ${AGENDAMENTO_DB_PASSWORD:-agendamento-dev}
       RABBITMQ_HOST: rabbitmq
@@ -146,6 +147,7 @@ services:
         condition: service_healthy
     environment:
       SPRING_PROFILES_ACTIVE: dev
+      AUTH_JWT_SECRET: ${AUTH_JWT_SECRET:?Configure AUTH_JWT_SECRET}
       LOTACAO_DB_URL: jdbc:postgresql://postgres:5432/lotacao
       LOTACAO_DB_PASSWORD: ${LOTACAO_DB_PASSWORD:-lotacao-dev}
       RABBITMQ_HOST: rabbitmq

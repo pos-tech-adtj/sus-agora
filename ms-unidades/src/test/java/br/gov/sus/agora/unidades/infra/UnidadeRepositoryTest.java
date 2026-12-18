@@ -4,15 +4,29 @@ import br.gov.sus.agora.unidades.domain.Especialidade;
 import br.gov.sus.agora.unidades.domain.PorteUnidade;
 import br.gov.sus.agora.unidades.domain.TipoUnidade;
 import br.gov.sus.agora.unidades.domain.Unidade;
+import br.gov.sus.agora.unidades.domain.OrigemDado;
+import br.gov.sus.agora.unidades.domain.StatusOperacao;
+import br.gov.sus.agora.unidades.api.dto.UnidadeRequest;
+import br.gov.sus.agora.unidades.application.UnidadeMapper;
+import br.gov.sus.agora.unidades.application.UnidadeService;
+import br.gov.sus.agora.commons.erro.ConflitoException;
+import br.gov.sus.agora.commons.erro.RegraNegocioException;
+import br.gov.sus.agora.commons.erro.RecursoNaoEncontradoException;
 import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
 import org.springframework.boot.jdbc.test.autoconfigure.AutoConfigureTestDatabase;
+import org.springframework.boot.validation.autoconfigure.ValidationAutoConfiguration;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.context.annotation.Import;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Sort;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
@@ -21,6 +35,9 @@ import java.math.BigDecimal;
 import java.time.DayOfWeek;
 import java.time.LocalTime;
 import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -30,6 +47,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
 @ActiveProfiles("test")
 @Testcontainers
+@Import({UnidadeService.class, UnidadeMapper.class, ValidationAutoConfiguration.class})
 class UnidadeRepositoryTest {
 
     @Container
@@ -47,6 +65,9 @@ class UnidadeRepositoryTest {
 
     @Autowired
     private JdbcTemplate jdbc;
+
+    @Autowired
+    private UnidadeService service;
 
     @Test
     void salvaUnidadeComHorariosEEspecialidades() {
@@ -125,6 +146,116 @@ class UnidadeRepositoryTest {
                 "ix_unidade_tipo_status_operacao",
                 "ix_unidade_codigo_ibge",
                 "ix_unidade_especialidade_especialidade");
+    }
+
+    @Test
+    void filtrosCombinadosEPaginacaoContamSemDuplicar() {
+        var pediatria = especialidades.save(new Especialidade("PEDIATRIA", "Pediatria"));
+        var clinica = especialidades.save(new Especialidade("CLINICA", "Clínica"));
+        var primeira = upaCentro("3000001");
+        primeira.substituirEspecialidades(List.of(pediatria, clinica));
+        var segunda = upaCentro("3000002");
+        segunda.substituirEspecialidades(List.of(pediatria));
+        segunda.setStatusOperacao(StatusOperacao.FECHADA);
+        var outra = new Unidade("3000003", "UBS Teste", TipoUnidade.UBS, PorteUnidade.IV);
+        outra.definirEndereco("Rua B", null, null, "Curitiba", "4106902", "PR", null);
+        outra.definirLocalizacao(BigDecimal.ZERO, BigDecimal.ZERO);
+        outra.substituirEspecialidades(List.of(pediatria));
+        unidades.saveAllAndFlush(List.of(primeira, segunda, outra));
+        em.clear();
+
+        var pagina = unidades.buscar(TipoUnidade.UPA, "SP", "3550308", "PEDIATRIA",
+                PageRequest.of(0, 1, Sort.by("codigoCnes")));
+        assertThat(pagina.getTotalElements()).isEqualTo(2);
+        assertThat(pagina.getTotalPages()).isEqualTo(2);
+        assertThat(pagina.getContent()).extracting(Unidade::getCodigoCnes).containsExactly("3000001");
+        assertThat(unidades.buscar(TipoUnidade.UPA, "SP", null, "PEDIATRIA", PageRequest.of(1, 1, Sort.by("codigoCnes")))
+                .getContent()).extracting(Unidade::getCodigoCnes).containsExactly("3000002");
+        assertThat(unidades.buscar(null, null, null, "CLINICA", PageRequest.of(0, 20)).getTotalElements()).isEqualTo(1);
+        assertThat(unidades.buscar(null, "PR", null, null, PageRequest.of(0, 20)).getTotalElements()).isEqualTo(1);
+        assertThat(unidades.buscar(null, null, "4106902", null, PageRequest.of(0, 20)).getTotalElements()).isEqualTo(1);
+    }
+
+    @Test
+    void criaEAtualizaHorariosEspecialidadesEStatusSemExcluir() {
+        especialidades.saveAndFlush(new Especialidade("PEDIATRIA", "Pediatria"));
+        especialidades.saveAndFlush(new Especialidade("CLINICA", "Clínica"));
+        var criada = service.criar(request("4000001", TipoUnidade.UPA, PorteUnidade.II,
+                BigDecimal.valueOf(90), List.of("PEDIATRIA"), StatusOperacao.ABERTA));
+        assertThat(criada.especialidades()).containsExactly("PEDIATRIA");
+
+        var atualizada = service.atualizar(criada.id(), request("4000001", TipoUnidade.UBS, PorteUnidade.IV,
+                BigDecimal.valueOf(-90), List.of("CLINICA"), StatusOperacao.FECHADA));
+        em.clear();
+        var salva = service.consultar(criada.id());
+        assertThat(salva.statusOperacao()).isEqualTo(StatusOperacao.FECHADA);
+        assertThat(salva.especialidades()).containsExactly("CLINICA");
+        assertThat(salva.horarios()).hasSize(1);
+        assertThat(atualizada.tipo()).isEqualTo(TipoUnidade.UBS);
+        assertThat(unidades.existsById(criada.id())).isTrue();
+    }
+
+    @Test
+    void aplicaRegrasDeCnesPorteCoordenadasEEspecialidades() {
+        var ativa = especialidades.save(new Especialidade("PEDIATRIA", "Pediatria"));
+        var inativa = new Especialidade("INATIVA", "Inativa");
+        inativa.setAtiva(false);
+        especialidades.saveAndFlush(inativa);
+        var valida = request("5000001", TipoUnidade.UPA, PorteUnidade.I, BigDecimal.ZERO,
+                List.of(ativa.getCodigo()), StatusOperacao.ABERTA);
+        var criada = service.criar(valida);
+        assertThatThrownBy(() -> service.criar(valida)).isInstanceOf(ConflitoException.class);
+        assertThatThrownBy(() -> service.atualizar(criada.id(), request("5000002", TipoUnidade.UPA, PorteUnidade.I,
+                BigDecimal.ZERO, List.of("PEDIATRIA"), StatusOperacao.ABERTA))).isInstanceOf(RegraNegocioException.class);
+        assertThatThrownBy(() -> service.criar(request("5000003", TipoUnidade.UPA, PorteUnidade.IV,
+                BigDecimal.ZERO, List.of(), StatusOperacao.ABERTA))).isInstanceOf(RegraNegocioException.class);
+        assertThatThrownBy(() -> service.criar(request("5000004", TipoUnidade.UPA, PorteUnidade.I,
+                new BigDecimal("90.000001"), List.of(), StatusOperacao.ABERTA))).isInstanceOf(RegraNegocioException.class);
+        assertThatThrownBy(() -> service.criar(request("5000005", TipoUnidade.UPA, PorteUnidade.I,
+                BigDecimal.ZERO, List.of("INATIVA"), StatusOperacao.ABERTA))).isInstanceOf(RegraNegocioException.class);
+        assertThatThrownBy(() -> service.criar(request("5000006", TipoUnidade.UPA, PorteUnidade.I,
+                BigDecimal.ZERO, List.of("AUSENTE"), StatusOperacao.ABERTA))).isInstanceOf(RegraNegocioException.class);
+        assertThatThrownBy(() -> service.atualizar(criada.id(), request("5000001", TipoUnidade.UPA, PorteUnidade.IV,
+                BigDecimal.ZERO, List.of(), StatusOperacao.FECHADA))).isInstanceOf(RegraNegocioException.class);
+        assertThat(service.consultar(criada.id()).statusOperacao()).isEqualTo(StatusOperacao.ABERTA);
+        assertThatThrownBy(() -> service.consultar(java.util.UUID.randomUUID())).isInstanceOf(RecursoNaoEncontradoException.class);
+    }
+
+    @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    void cadastrosConcorrentesComMesmoCnesResultamEmUmConflito() throws Exception {
+        var inicio = new CountDownLatch(1);
+        var requisicao = request("9876543", TipoUnidade.UPA, PorteUnidade.I, BigDecimal.ZERO,
+                List.of(), StatusOperacao.ABERTA);
+        try (var executor = Executors.newFixedThreadPool(2)) {
+            java.util.concurrent.Callable<String> cadastrar = () -> {
+                if (!inicio.await(10, TimeUnit.SECONDS)) {
+                    throw new IllegalStateException("Tempo esgotado aguardando teste concorrente.");
+                }
+                try {
+                    service.criar(requisicao);
+                    return "criada";
+                } catch (ConflitoException ex) {
+                    return "conflito";
+                }
+            };
+            var primeira = executor.submit(cadastrar);
+            var segunda = executor.submit(cadastrar);
+            inicio.countDown();
+            assertThat(List.of(primeira.get(20, TimeUnit.SECONDS), segunda.get(20, TimeUnit.SECONDS)))
+                    .containsExactlyInAnyOrder("criada", "conflito");
+        } finally {
+            jdbc.update("delete from unidade where codigo_cnes = ?", "9876543");
+        }
+    }
+
+    private UnidadeRequest request(String cnes, TipoUnidade tipo, PorteUnidade porte, BigDecimal latitude,
+                                   List<String> especialidades, StatusOperacao status) {
+        return new UnidadeRequest(cnes, "Unidade", tipo, porte,
+                new UnidadeRequest.Endereco("Rua A", "1", "Centro", "São Paulo", "3550308", "SP", "01001000"),
+                latitude, BigDecimal.valueOf(180), null, status, false, OrigemDado.MANUAL,
+                List.of(new UnidadeRequest.Horario(DayOfWeek.MONDAY, LocalTime.of(8, 0), LocalTime.of(17, 0))),
+                especialidades);
     }
 
     private Unidade upaCentro(String cnes) {
