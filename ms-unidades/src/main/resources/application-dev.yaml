@@ -1,4 +1,10 @@
-# Perfil dev: ativado nos containers (SPRING_PROFILES_ACTIVE=dev). Os seeds da demo entram aqui.
+# Seed de unidades e publicação de eventos exclusivos do profile dev.
+spring:
+  flyway:
+    locations:
+      - classpath:db/migration
+      - classpath:db/devmigration
+
 logging:
   level:
     br.gov.sus.agora: DEBUG
