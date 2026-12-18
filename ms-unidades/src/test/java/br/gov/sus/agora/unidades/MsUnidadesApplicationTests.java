@@ -1,7 +1,5 @@
 package br.gov.sus.agora.unidades;
 
-import br.gov.sus.agora.unidades.domain.Especialidade;
-import br.gov.sus.agora.unidades.infra.EspecialidadeRepository;
 import com.nimbusds.jose.jwk.source.ImmutableSecret;
 import java.time.Instant;
 import org.junit.jupiter.api.Test;
@@ -59,9 +57,6 @@ class MsUnidadesApplicationTests {
     @Autowired
     private MockMvc mvc;
 
-    @Autowired
-    private EspecialidadeRepository especialidades;
-
     @Test
     void contextLoads() {
     }
@@ -85,7 +80,6 @@ class MsUnidadesApplicationTests {
 
     @Test
     void fluxoCompletoDeUnidadeComSegurancaEPersistencia() throws Exception {
-        especialidades.save(new Especialidade("PEDIATRIA", "Pediatria"));
         String corpo = """
                 {"codigoCnes":"7654321","nome":"UPA Centro","tipo":"UPA","porte":"II",
                  "endereco":{"logradouro":"Rua A","numero":"10","bairro":"Centro","municipio":"São Paulo",
@@ -114,6 +108,59 @@ class MsUnidadesApplicationTests {
         mvc.perform(put(location).header(HttpHeaders.AUTHORIZATION, bearer("OPERADOR"))
                         .contentType(MediaType.APPLICATION_JSON).content(corpo))
                 .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void especialidadesDaUnidadeVinculoTrocaViaPutEFiltro() throws Exception {
+        String corpo = """
+                {"codigoCnes":"8800001","nome":"UBS Jardim","tipo":"UBS","porte":"I",
+                 "endereco":{"logradouro":"Rua B","numero":"20","bairro":"Jardim","municipio":"São Paulo",
+                 "codigoIbge":"3550308","uf":"SP","cep":"01001000"},
+                 "latitude":-23.6,"longitude":-46.7,"statusOperacao":"ABERTA",
+                 "funciona24h":false,"origemDado":"MANUAL",
+                 "horarios":[{"diaSemana":"MONDAY","abre":"07:00","fecha":"19:00"}],
+                 "especialidades":ESPECIALIDADES}
+                """;
+        String gestor = bearer("GESTOR");
+
+        String location = mvc.perform(post("/api/v1/unidades").header(HttpHeaders.AUTHORIZATION, gestor)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(corpo.replace("ESPECIALIDADES", "[\"PEDIATRIA\",\"CLINICA_GERAL\"]")))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.especialidades.length()").value(2))
+                .andExpect(jsonPath("$.especialidades[0]").value("CLINICA_GERAL"))
+                .andExpect(jsonPath("$.especialidades[1]").value("PEDIATRIA"))
+                .andReturn().getResponse().getHeader(HttpHeaders.LOCATION);
+
+        mvc.perform(get("/api/v1/unidades").param("codigoIbge", "3550308").param("especialidade", "PEDIATRIA"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content[?(@.codigoCnes == '8800001')]").exists());
+        mvc.perform(get("/api/v1/unidades").param("especialidade", "ORTOPEDIA"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content[?(@.codigoCnes == '8800001')]").doesNotExist());
+
+        mvc.perform(put(location).header(HttpHeaders.AUTHORIZATION, gestor)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(corpo.replace("ESPECIALIDADES", "[\"ORTOPEDIA\"]")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.especialidades.length()").value(1))
+                .andExpect(jsonPath("$.especialidades[0]").value("ORTOPEDIA"));
+        mvc.perform(get(location)).andExpect(jsonPath("$.especialidades.length()").value(1))
+                .andExpect(jsonPath("$.especialidades[0]").value("ORTOPEDIA"));
+        mvc.perform(get("/api/v1/unidades").param("especialidade", "PEDIATRIA"))
+                .andExpect(jsonPath("$.content[?(@.codigoCnes == '8800001')]").doesNotExist());
+        mvc.perform(get("/api/v1/unidades").param("especialidade", "ORTOPEDIA"))
+                .andExpect(jsonPath("$.content[?(@.codigoCnes == '8800001')]").exists());
+
+        mvc.perform(post("/api/v1/unidades").header(HttpHeaders.AUTHORIZATION, gestor)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(corpo.replace("8800001", "8800002").replace("ESPECIALIDADES", "[\"CARDIOLOGIA\"]")))
+                .andExpect(status().isUnprocessableEntity());
+        mvc.perform(put(location).header(HttpHeaders.AUTHORIZATION, gestor)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(corpo.replace("ESPECIALIDADES", "[\"PEDIATRIA\",\"INEXISTENTE\"]")))
+                .andExpect(status().isUnprocessableEntity());
+        mvc.perform(get(location)).andExpect(jsonPath("$.especialidades[0]").value("ORTOPEDIA"));
     }
 
     private String bearer(String perfil) {
