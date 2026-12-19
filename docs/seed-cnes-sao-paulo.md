@@ -20,7 +20,8 @@ As especialidades são um conjunto demonstrativo de vínculos com ocupações/se
 ## Migrations e idempotência
 
 - `ms-unidades/src/main/resources/db/migration/V5__permit_porte_ubs_v.sql`: atualiza a constraint para permitir UBS Porte V, conforme a classificação nacional vigente.
-- `ms-unidades/src/main/resources/db/devmigration/V6__seed_unidades_sao_paulo.sql`: inclui especialidades, unidades e vínculos com `ON CONFLICT DO NOTHING`. A migration valida os UUIDs estáveis compartilhados com `ms-auth`; se um CNES preexistente tiver UUID diferente, interrompe a inicialização com mensagem explícita.
+- `ms-unidades/src/main/resources/db/migration/V6__seed_especialidade.sql`: inclui as especialidades de referência usadas pelo serviço.
+- `ms-unidades/src/main/resources/db/devmigration/V7__seed_unidades_sao_paulo.sql`: inclui especialidades, unidades e vínculos com `ON CONFLICT DO NOTHING`. A migration valida os UUIDs estáveis compartilhados com `ms-auth`; se um CNES preexistente tiver UUID diferente, interrompe a inicialização com mensagem explícita.
 - `ms-auth/src/main/java/db/devmigration/V2__SeedUsuariosDemonstracao.java`: gera hashes BCrypt a partir de variáveis de ambiente e inclui um gestor e quatro operadores, todos associados aos UUIDs estáveis das unidades.
 - `ms-lotacao/src/main/resources/db/migration/V1__unidade_replica.sql` cria o read model que recebe a réplica por RabbitMQ.
 - As migrations das localizações adicionais `db/devmigration` só são carregadas quando `SPRING_PROFILES_ACTIVE=dev`.
