@@ -40,7 +40,7 @@ O workflow de CI executa `mvn -B -ntp --fail-at-end clean verify` na raiz para t
 docker compose up --build     # sobe a infra e os 4 serviços
 ```
 
-Copie `cp .env.example .env` e preencha `AUTH_JWT_SECRET` com uma chave própria gerada por `openssl rand -base64 32`. O mesmo segredo é compartilhado entre os quatro serviços.
+Copie `cp .env.example .env` e preencha `AUTH_JWT_SECRET` com uma chave própria gerada por `openssl rand -base64 32`. Preencha também `DEMO_GESTOR_PASSWORD` e `DEMO_OPERADOR_PASSWORD` com senhas de pelo menos 12 caracteres. O segredo JWT é compartilhado entre os quatro serviços.
 
 | Serviço | Porta | Swagger UI | Health |
 |---|---|---|---|
@@ -64,8 +64,10 @@ As portas ficam publicadas apenas em `127.0.0.1`. Os serviços só sobem depois 
 | `RABBITMQ_USERNAME` / `RABBITMQ_PASSWORD` | unidades, agendamento, lotação | **sem padrão** | Obrigatórias |
 | `SPRING_PROFILES_ACTIVE` | containers | `dev` | Perfil `dev` ativado no compose |
 | `AUTH_JWT_SECRET` | todos | **sem padrão** | Chave HS256 em Base64, com pelo menos 32 bytes decodificados |
+| `DEMO_GESTOR_PASSWORD` | ms-auth | **sem padrão** | Obrigatória em `dev`; mínimo de 12 caracteres |
+| `DEMO_OPERADOR_PASSWORD` | ms-auth | **sem padrão** | Obrigatória em `dev`; mínimo de 12 caracteres |
 
-O compose traz valores padrão de desenvolvimento para as credenciais de infraestrutura, iguais aos de `.env.example`. Eles servem só para o ambiente local; em qualquer outro ambiente, defina as variáveis reais. O `.env` sobrescreve esses padrões e é ignorado pelo Git. O segredo JWT não possui valor padrão, mesmo no desenvolvimento.
+O compose traz valores padrão de desenvolvimento para as credenciais de infraestrutura, iguais aos de `.env.example`. Eles servem só para o ambiente local; em qualquer outro ambiente, defina as variáveis reais. O `.env` sobrescreve esses padrões e é ignorado pelo Git. O segredo JWT e as senhas dos usuários demo não possuem valor padrão no compose.
 
 ### Perfis
 
@@ -146,7 +148,7 @@ erDiagram
         varchar codigo_cnes UK "7 digitos"
         varchar nome
         varchar tipo "UPA | UBS | PS"
-        varchar porte "UPA: I a III | UBS: I a IV | PS: nulo"
+        varchar porte "UPA: I a III | UBS: I a V | PS: nulo"
         varchar logradouro
         varchar numero
         varchar bairro
@@ -214,8 +216,8 @@ Requisição:
 
 ```json
 {
-  "username": "operador.demo",
-  "senha": "Senha@123"
+  "username": "operador.upa-21-junho",
+  "senha": "<valor de DEMO_OPERADOR_PASSWORD>"
 }
 ```
 
@@ -223,7 +225,17 @@ Resposta: `accessToken`, `expiresIn` (1800 segundos), `perfil` (`OPERADOR` ou `G
 
 ### Usuários demonstrativos
 
-Quando o profile `dev` está ativo (como no Docker Compose), dois usuários são criados idempotentemente: `operador.demo` e `gestor.demo`, ambos com senha `Senha@123`. O operador recebe o UUID lógico `11111111-1111-1111-1111-111111111111`; substitua esse UUID pelo identificador real da unidade assim que o cadastro de unidades estiver disponível. Esses usuários e a senha compartilhada existem exclusivamente para desenvolvimento e demonstração.
+No profile `dev`, o Flyway cria um gestor e um operador para cada unidade da demo. As senhas são lidas de `DEMO_GESTOR_PASSWORD` e `DEMO_OPERADOR_PASSWORD`, codificadas com BCrypt e nunca armazenadas em texto puro no banco. Os valores devem ter pelo menos 12 caracteres e ser configurados no `.env`.
+
+| Perfil | Username | Unidade |
+|---|---|---|
+| GESTOR | `gestor.demo` | Global |
+| OPERADOR | `operador.upa-21-junho` | UPA III 21 de Junho |
+| OPERADOR | `operador.upa-jardim-peri` | UPA III Jardim Peri |
+| OPERADOR | `operador.ubs-vila-santana` | UBS Vila Santana |
+| OPERADOR | `operador.ubs-vila-pirituba` | UBS Vila Pirituba |
+
+Os UUIDs de unidade são estáveis e iguais nos seeds de `ms-unidades` e `ms-auth`. O seed de usuários só é executado em `dev`; a migration não é reaplicada quando as variáveis de senha mudam. Portanto, alterar as variáveis depois da primeira execução não troca automaticamente os hashes já gravados no banco.
 
 ### Segredo JWT
 
@@ -234,7 +246,7 @@ Quando o profile `dev` está ativo (como no Docker Compose), dois usuários são
 1. Abra a pasta raiz `Git` como projeto Maven e aguarde a sincronização dos módulos.
 2. Suba o PostgreSQL: `docker compose up -d postgres`. Na primeira inicialização, o `init.sql` cria o banco `auth` e o usuário de conexão.
 3. Crie uma configuração **Spring Boot** para `br.gov.sus.agora.auth.MsAuthApplication`, com módulo `ms-auth`.
-4. Defina `SPRING_PROFILES_ACTIVE=dev` e as variáveis `AUTH_DB_URL=jdbc:postgresql://localhost:5432/auth`, `AUTH_DB_USERNAME=auth`, `AUTH_DB_PASSWORD=auth-dev` e `AUTH_JWT_SECRET` com uma chave gerada localmente.
+4. Defina `SPRING_PROFILES_ACTIVE=dev` e as variáveis `AUTH_DB_URL=jdbc:postgresql://localhost:5432/auth`, `AUTH_DB_USERNAME=auth`, `AUTH_DB_PASSWORD=auth-dev` e `AUTH_JWT_SECRET` com uma chave gerada localmente. Defina também `DEMO_GESTOR_PASSWORD` e `DEMO_OPERADOR_PASSWORD`.
 5. Execute a configuração. O serviço ficará disponível em `http://localhost:8084`; o Swagger ficará em `http://localhost:8084/swagger-ui.html`.
 
 Para testar no Postman, use `POST /api/v1/auth/login` com o JSON de exemplo da seção Login.
@@ -248,3 +260,7 @@ Na raiz do repositório, com Java 21, execute no Windows PowerShell:
 ```
 
 No Linux/WSL, execute `bash ms-auth/mvnw -f pom.xml -pl ms-auth -am clean test`. Os testes de integração usam Testcontainers e precisam de Docker em execução. Cobrem login de operador e gestor, assinatura/claims do token, senha incorreta e usuário inativo.
+
+## Seed CNES e réplica de unidades
+
+O recorte de demonstração utiliza UPAs e UBSs reais do município de São Paulo. Consulte [docs/seed-cnes-sao-paulo.md](docs/seed-cnes-sao-paulo.md) para os códigos CNES, critérios usados para porte das UBS, especialidades vinculadas, migrations, usuários demonstrativos e contrato de eventos RabbitMQ entre `ms-unidades` e `ms-lotacao`.

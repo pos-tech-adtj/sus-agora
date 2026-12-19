@@ -3,8 +3,8 @@ name: sus-agora
 # Subir tudo:                  docker compose up --build
 # Subir só a infra (dev):      docker compose up -d postgres rabbitmq
 #
-# Configure AUTH_JWT_SECRET no ambiente ou em .env antes de iniciar os serviços.
-# Para sobrescrevê-los, crie o .env: cp .env.example .env
+# Configure AUTH_JWT_SECRET e as senhas DEMO_* no ambiente ou em .env antes de iniciar os serviços.
+# Para criar o .env: cp .env.example .env
 
 services:
 
@@ -69,6 +69,8 @@ services:
       AUTH_DB_URL: jdbc:postgresql://postgres:5432/auth
       AUTH_DB_PASSWORD: ${AUTH_DB_PASSWORD:-auth-dev}
       AUTH_JWT_SECRET: ${AUTH_JWT_SECRET:?Configure AUTH_JWT_SECRET}
+      DEMO_GESTOR_PASSWORD: ${DEMO_GESTOR_PASSWORD:?Configure DEMO_GESTOR_PASSWORD}
+      DEMO_OPERADOR_PASSWORD: ${DEMO_OPERADOR_PASSWORD:?Configure DEMO_OPERADOR_PASSWORD}
     ports:
       - "127.0.0.1:8084:8084"
     healthcheck:
