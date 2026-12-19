@@ -71,8 +71,8 @@ class UnidadeRepositoryTest {
 
     @Test
     void salvaUnidadeComHorariosEEspecialidades() {
-        var pediatria = especialidades.save(new Especialidade("PEDIATRIA", "Pediatria"));
-        var clinica = especialidades.save(new Especialidade("CLINICA_GERAL", "Clínica geral"));
+        var pediatria = especialidades.findByCodigo("PEDIATRIA").orElseThrow();
+        var clinica = especialidades.findByCodigo("CLINICA_GERAL").orElseThrow();
 
         var unidade = upaCentro("1234567");
         unidade.adicionarHorario(DayOfWeek.MONDAY, LocalTime.of(7, 0), LocalTime.of(19, 0));
@@ -98,7 +98,7 @@ class UnidadeRepositoryTest {
 
     @Test
     void removerUnidadeApagaHorariosEVinculos() {
-        var pediatria = especialidades.save(new Especialidade("PEDIATRIA", "Pediatria"));
+        var pediatria = especialidades.findByCodigo("PEDIATRIA").orElseThrow();
         var unidade = upaCentro("7654321");
         unidade.adicionarHorario(DayOfWeek.MONDAY, LocalTime.of(7, 0), LocalTime.of(19, 0));
         unidade.substituirEspecialidades(List.of(pediatria));
@@ -110,6 +110,14 @@ class UnidadeRepositoryTest {
         assertThat(contar("unidade_horario")).isZero();
         assertThat(contar("unidade_especialidade")).isZero();
         assertThat(especialidades.findByCodigo("PEDIATRIA")).isPresent();
+    }
+
+    @Test
+    void seedCarregaEspecialidadesAtivas() {
+        assertThat(especialidades.findAll()).extracting(Especialidade::getCodigo).contains(
+                "CLINICA_GERAL", "PEDIATRIA", "ORTOPEDIA", "GINECOLOGIA_OBSTETRICIA",
+                "MEDICINA_FAMILIA", "ODONTOLOGIA", "SAUDE_MENTAL", "CIRURGIA_GERAL");
+        assertThat(especialidades.findAll()).allMatch(Especialidade::isAtiva);
     }
 
     @Test
@@ -150,7 +158,7 @@ class UnidadeRepositoryTest {
 
     @Test
     void filtrosCombinadosEPaginacaoContamSemDuplicar() {
-        var pediatria = especialidades.save(new Especialidade("PEDIATRIA", "Pediatria"));
+        var pediatria = especialidades.findByCodigo("PEDIATRIA").orElseThrow();
         var clinica = especialidades.save(new Especialidade("CLINICA", "Clínica"));
         var primeira = upaCentro("3000001");
         primeira.substituirEspecialidades(List.of(pediatria, clinica));
@@ -178,7 +186,6 @@ class UnidadeRepositoryTest {
 
     @Test
     void criaEAtualizaHorariosEspecialidadesEStatusSemExcluir() {
-        especialidades.saveAndFlush(new Especialidade("PEDIATRIA", "Pediatria"));
         especialidades.saveAndFlush(new Especialidade("CLINICA", "Clínica"));
         var criada = service.criar(request("4000001", TipoUnidade.UPA, PorteUnidade.II,
                 BigDecimal.valueOf(90), List.of("PEDIATRIA"), StatusOperacao.ABERTA));
@@ -197,7 +204,7 @@ class UnidadeRepositoryTest {
 
     @Test
     void aplicaRegrasDeCnesPorteCoordenadasEEspecialidades() {
-        var ativa = especialidades.save(new Especialidade("PEDIATRIA", "Pediatria"));
+        var ativa = especialidades.findByCodigo("PEDIATRIA").orElseThrow();
         var inativa = new Especialidade("INATIVA", "Inativa");
         inativa.setAtiva(false);
         especialidades.saveAndFlush(inativa);
