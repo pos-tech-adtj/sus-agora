@@ -10,11 +10,14 @@ import br.gov.sus.agora.unidades.domain.TipoUnidade;
 import br.gov.sus.agora.unidades.domain.Unidade;
 import br.gov.sus.agora.unidades.infra.EspecialidadeRepository;
 import br.gov.sus.agora.unidades.infra.UnidadeRepository;
+import br.gov.sus.agora.unidades.mensageria.UnidadeAlteradaEvent;
+import br.gov.sus.agora.unidades.mensageria.UnidadeEventoMapper;
 import jakarta.validation.Validator;
 import org.hibernate.exception.ConstraintViolationException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -29,13 +32,18 @@ public class UnidadeService {
     private final EspecialidadeRepository especialidades;
     private final UnidadeMapper mapper;
     private final Validator validator;
+    private final UnidadeEventoMapper eventoMapper;
+    private final ApplicationEventPublisher eventos;
 
     public UnidadeService(UnidadeRepository unidades, EspecialidadeRepository especialidades,
-                          UnidadeMapper mapper, Validator validator) {
+                          UnidadeMapper mapper, Validator validator, UnidadeEventoMapper eventoMapper,
+                          ApplicationEventPublisher eventos) {
         this.unidades = unidades;
         this.especialidades = especialidades;
         this.mapper = mapper;
         this.validator = validator;
+        this.eventoMapper = eventoMapper;
+        this.eventos = eventos;
     }
 
     @Transactional(readOnly = true)
@@ -59,7 +67,9 @@ public class UnidadeService {
         Unidade unidade = new Unidade(request.codigoCnes(), request.nome(), request.tipo(), request.porte());
         preencher(unidade, request, selecionadas);
         try {
-            return mapper.paraResponse(unidades.saveAndFlush(unidade));
+            Unidade salva = unidades.saveAndFlush(unidade);
+            eventos.publishEvent(new UnidadeAlteradaEvent("unidade.criada", eventoMapper.paraEvento(salva)));
+            return mapper.paraResponse(salva);
         } catch (DataIntegrityViolationException ex) {
             if (conflitoCnes(ex)) {
                 throw new ConflitoException("CNES já cadastrado.");
@@ -79,7 +89,9 @@ public class UnidadeService {
         unidade.limparHorarios();
         unidades.flush();
         preencher(unidade, request, selecionadas);
-        return mapper.paraResponse(unidades.saveAndFlush(unidade));
+        Unidade salva = unidades.saveAndFlush(unidade);
+        eventos.publishEvent(new UnidadeAlteradaEvent("unidade.atualizada", eventoMapper.paraEvento(salva)));
+        return mapper.paraResponse(salva);
     }
 
     private Unidade buscar(UUID id) {

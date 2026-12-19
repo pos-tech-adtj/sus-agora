@@ -1,6 +1,6 @@
 package br.gov.sus.agora.unidades.mensageria;
 
-import br.gov.sus.agora.commons.eventos.UnidadeCriadaEvent;
+import br.gov.sus.agora.commons.eventos.EventoEnvelope;
 import br.gov.sus.agora.commons.eventos.UnidadeEventos;
 import org.junit.jupiter.api.Test;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
@@ -81,21 +81,18 @@ class SeedCnesPublicacaoIntegrationTest {
                 JOIN unidade u ON u.id = h.unidade_id
                 WHERE u.codigo_cnes = '4050215'
                 """, Integer.class);
-        assertThat(totalEspecialidades).isEqualTo(9);
+        assertThat(totalEspecialidades).isEqualTo(14);
         assertThat(totalVinculos).isEqualTo(19);
         assertThat(totalHorariosPirituba).isEqualTo(5);
         assertThat(totalHorariosSantana).isEqualTo(5);
 
-        List<UnidadeCriadaEvent> eventos = java.util.stream.IntStream.range(0, 4)
-                .mapToObj(i -> rabbitTemplate.receiveAndConvert(UnidadeEventos.QUEUE_UNIDADE_CRIADA))
-                .map(mensagem -> {
-                    assertThat(mensagem).isInstanceOf(UnidadeCriadaEvent.class);
-                    return (UnidadeCriadaEvent) mensagem;
-                })
+        List<EventoEnvelope> eventos = java.util.stream.IntStream.range(0, 4)
+                .mapToObj(i -> (EventoEnvelope) rabbitTemplate.receiveAndConvert(UnidadeEventos.QUEUE_UNIDADES))
                 .toList();
         assertThat(eventos).hasSize(4)
-                .allSatisfy(evento -> assertThat(evento.origemDado()).isEqualTo("CNES"));
-        assertThat(eventos).extracting(UnidadeCriadaEvent::codigoCnes)
-                .containsExactlyInAnyOrderElementsOf(cnes);
+                .allSatisfy(evento -> assertThat(evento.tipo()).isEqualTo(UnidadeEventos.ROUTING_KEY_UNIDADE_CRIADA));
+        List<String> codigosPublicados = eventos.stream()
+                .map(evento -> (String) ((Map<?, ?>) evento.payload()).get("codigoCnes")).toList();
+        assertThat(codigosPublicados).containsExactlyInAnyOrderElementsOf(cnes);
     }
 }

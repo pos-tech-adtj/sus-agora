@@ -42,7 +42,7 @@ Flyway executa cada migration apenas uma vez. Alterar as variáveis depois que a
 
 ## Mensageria
 
-O `ms-unidades` declara o exchange durável `sus-agora.eventos`, a routing key `unidade.criada` e a fila durável `sus-agora.lotacao.unidade-criada`. No profile `dev`, o `CommandLineRunner` publica todas as unidades já existentes depois das migrations. O `ms-lotacao` consome o evento e faz upsert de unidade, especialidades e horários. A publicação é repetida a cada inicialização `dev`; o consumidor é idempotente.
+O contrato vigente está em [eventos.md](eventos.md): exchange `sus.eventos`, filas `lotacao.unidades` e `lotacao.fichas`, com DLQs próprias. No profile `dev`, o `CommandLineRunner` publica envelopes `unidade.criada` para as unidades existentes depois das migrations. O `ms-lotacao` aplica upsert idempotente da projeção.
 
 ## Fontes consultadas
 
