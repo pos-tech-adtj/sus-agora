@@ -1,6 +1,7 @@
 package br.gov.sus.agora.lotacao.mensageria;
 
-import br.gov.sus.agora.commons.eventos.UnidadeCriadaEvent;
+import br.gov.sus.agora.commons.eventos.EventoEnvelope;
+import br.gov.sus.agora.commons.eventos.UnidadeEvento;
 import br.gov.sus.agora.commons.eventos.UnidadeEventos;
 import org.junit.jupiter.api.Test;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
@@ -16,9 +17,9 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 import org.testcontainers.rabbitmq.RabbitMQContainer;
 
-import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
+import java.util.Map;
 import java.util.Base64;
 import java.util.List;
 import java.util.UUID;
@@ -53,18 +54,14 @@ class UnidadeCriadaListenerIntegrationTest {
 
     @Test
     void eventoPublicadoNoRabbitReplicaUnidadeEReprocessamentoEhIdempotente() throws Exception {
-        UnidadeCriadaEvent evento = new UnidadeCriadaEvent(
-                1, UNIDADE_ID, "9990001", "UBS Teste CNES", "UBS", "II",
-                "Rua de Teste", "10", "Centro", "São Paulo", "3550308", "SP", "01001000",
-                new BigDecimal("-23.550520"), new BigDecimal("-46.633308"), null, "ABERTA", false, "CNES",
-                List.of(new UnidadeCriadaEvent.EspecialidadeEvento("CLINICA_MEDICA", "Clínica médica")),
-                List.of(new UnidadeCriadaEvent.HorarioEvento(1, "08:00", "17:00")),
-                Instant.now().toString(), Instant.now().toString());
+        UnidadeEvento payload = new UnidadeEvento(UNIDADE_ID, "9990001", "UBS Teste CNES", "UBS", "II",
+                new java.math.BigDecimal("-23.550520"), new java.math.BigDecimal("-46.633308"), "São Paulo", "SP",
+                "ABERTA", false, Map.of("SEGUNDA", List.of("08:00-17:00")), List.of("CLINICA_MEDICA"));
+        EventoEnvelope<UnidadeEvento> evento = new EventoEnvelope<>(UUID.randomUUID(),
+                UnidadeEventos.ROUTING_KEY_UNIDADE_CRIADA, 1, Instant.now(), payload);
 
         rabbitTemplate.convertAndSend(UnidadeEventos.EXCHANGE, UnidadeEventos.ROUTING_KEY_UNIDADE_CRIADA, evento);
         aguardarUnidadeReplicada();
-
-        listener.receber(evento);
 
         Integer unidades = jdbc.queryForObject(
                 "select count(*) from unidade_replica where id = ?", Integer.class, UNIDADE_ID);

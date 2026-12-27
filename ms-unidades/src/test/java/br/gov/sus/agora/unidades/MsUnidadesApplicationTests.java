@@ -4,6 +4,7 @@ import com.nimbusds.jose.jwk.source.ImmutableSecret;
 import java.time.Instant;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.amqp.rabbit.core.RabbitTemplate;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
@@ -38,6 +39,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @ActiveProfiles("test")
 @Testcontainers
 class MsUnidadesApplicationTests {
+    private static final String EVENT_QUEUE_TEST = br.gov.sus.agora.commons.eventos.UnidadeEventos.QUEUE_UNIDADES;
     private static final String SECRET = Base64.getEncoder().encodeToString(
             (UUID.randomUUID().toString() + UUID.randomUUID()).getBytes(StandardCharsets.UTF_8));
 
@@ -57,6 +59,9 @@ class MsUnidadesApplicationTests {
     @Autowired
     private MockMvc mvc;
 
+    @Autowired
+    private RabbitTemplate rabbitTemplate;
+
     @Test
     void contextLoads() {
     }
@@ -66,6 +71,39 @@ class MsUnidadesApplicationTests {
         mvc.perform(get("/actuator/health"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("UP"));
+    }
+
+    @Test
+    void publicaCriacaoEAtualizacaoSomenteAposCommit() throws Exception {
+        while (rabbitTemplate.receive(EVENT_QUEUE_TEST) != null) { }
+        String corpo = """
+                {"codigoCnes":"9912345","nome":"UBS Evento","tipo":"UBS","porte":"II",
+                 "endereco":{"logradouro":"Rua C","numero":"30","bairro":"Centro","municipio":"São Paulo",
+                 "codigoIbge":"3550308","uf":"SP","cep":"01001000"},
+                 "latitude":-23.5,"longitude":-46.6,"statusOperacao":"ABERTA",
+                 "funciona24h":false,"origemDado":"MANUAL","horarios":[],"especialidades":["PEDIATRIA"]}
+                """;
+        String gestor = bearer("GESTOR");
+        String location = mvc.perform(post("/api/v1/unidades").header(HttpHeaders.AUTHORIZATION, gestor)
+                        .contentType(MediaType.APPLICATION_JSON).content(corpo))
+                .andExpect(status().isCreated()).andReturn().getResponse().getHeader(HttpHeaders.LOCATION);
+        org.springframework.amqp.core.Message criada = rabbitTemplate.receive(
+                EVENT_QUEUE_TEST, 5000);
+        org.assertj.core.api.Assertions.assertThat(criada).isNotNull();
+        org.assertj.core.api.Assertions.assertThat(criada.getMessageProperties().getReceivedRoutingKey())
+                .isEqualTo("unidade.criada");
+
+        mvc.perform(put(location).header(HttpHeaders.AUTHORIZATION, gestor)
+                        .contentType(MediaType.APPLICATION_JSON).content(corpo.replace("ABERTA", "FECHADA")))
+                .andExpect(status().isOk());
+        org.springframework.amqp.core.Message atualizada = rabbitTemplate.receive(
+                EVENT_QUEUE_TEST, 5000);
+        org.assertj.core.api.Assertions.assertThat(atualizada).isNotNull();
+        org.assertj.core.api.Assertions.assertThat(atualizada.getMessageProperties().getReceivedRoutingKey())
+                .isEqualTo("unidade.atualizada");
+        org.assertj.core.api.Assertions.assertThat(new String(atualizada.getBody(), StandardCharsets.UTF_8))
+                .contains("\"eventId\"", "\"payload\"", "\"statusOperacao\":\"FECHADA\"")
+                .doesNotContain("telefone", "cpf", "diagnostico");
     }
 
     @Test

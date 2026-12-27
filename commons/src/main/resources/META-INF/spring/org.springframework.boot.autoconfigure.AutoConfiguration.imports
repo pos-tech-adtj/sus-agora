@@ -1,2 +1,3 @@
 br.gov.sus.agora.commons.configuracao.CommonsAutoConfiguration
+br.gov.sus.agora.commons.configuracao.EventosJacksonConfiguration
 br.gov.sus.agora.commons.seguranca.SegurancaAutoConfiguration

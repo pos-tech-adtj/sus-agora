@@ -9,6 +9,7 @@ import br.gov.sus.agora.unidades.domain.StatusOperacao;
 import br.gov.sus.agora.unidades.api.dto.UnidadeRequest;
 import br.gov.sus.agora.unidades.application.UnidadeMapper;
 import br.gov.sus.agora.unidades.application.UnidadeService;
+import br.gov.sus.agora.unidades.mensageria.UnidadeEventoMapper;
 import br.gov.sus.agora.commons.erro.ConflitoException;
 import br.gov.sus.agora.commons.erro.RegraNegocioException;
 import br.gov.sus.agora.commons.erro.RecursoNaoEncontradoException;
@@ -47,7 +48,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
 @ActiveProfiles("test")
 @Testcontainers
-@Import({UnidadeService.class, UnidadeMapper.class, ValidationAutoConfiguration.class})
+@Import({UnidadeService.class, UnidadeMapper.class, UnidadeEventoMapper.class, ValidationAutoConfiguration.class})
 class UnidadeRepositoryTest {
 
     @Container
